@@ -1,0 +1,1372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>C-130 Smart Fuel Cap Monitor | USIM AEROSHIELD × TUDM</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&display=swap" rel="stylesheet">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    },
+                    colors: {
+                        avionics: {
+                            bg: '#070B14',
+                            panel: '#0F172A',
+                            border: '#1E293B',
+                            cyan: '#06B6D4',
+                            emerald: '#10B981',
+                            amber: '#F59E0B',
+                            red: '#EF4444'
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #070B14;
+            color: #F8FAFC;
+            background-image: 
+                radial-gradient(circle at 15% 15%, rgba(6, 182, 212, 0.08) 0%, transparent 40%),
+                radial-gradient(circle at 85% 85%, rgba(16, 185, 129, 0.06) 0%, transparent 40%);
+        }
+
+        /* Custom subtle scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #0F172A;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        /* Avionics Glass Panel */
+        .panel {
+            background: rgba(15, 23, 42, 0.85);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(51, 65, 85, 0.6);
+            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+        }
+
+        /* Sonar Pulse Animation */
+        @keyframes sonarWave {
+            0% {
+                transform: translateY(0) scaleX(0.4);
+                opacity: 0.9;
+            }
+            100% {
+                transform: translateY(140px) scaleX(1.3);
+                opacity: 0;
+            }
+        }
+        .sonar-wave {
+            animation: sonarWave 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+        }
+        .sonar-wave-delay {
+            animation: sonarWave 1.6s cubic-bezier(0.2, 0.6, 0.4, 1) 0.8s infinite;
+        }
+
+        /* Fuel Surface Wave */
+        @keyframes fuelSlosh {
+            0%, 100% { transform: translateX(0); }
+            50% { transform: translateX(-25px); }
+        }
+        .fuel-wave {
+            animation: fuelSlosh 4s ease-in-out infinite;
+        }
+
+        /* Alarm Border Pulse */
+        @keyframes alarmPulse {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5), inset 0 0 20px rgba(239, 68, 68, 0.15); border-color: rgba(239, 68, 68, 0.9); }
+            50% { box-shadow: 0 0 25px 4px rgba(239, 68, 68, 0.35), inset 0 0 5px rgba(239, 68, 68, 0.05); border-color: rgba(239, 68, 68, 0.3); }
+        }
+        .alarm-active-panel {
+            animation: alarmPulse 0.5s infinite;
+        }
+
+        /* Range Slider Styling */
+        input[type="range"] {
+            -webkit-appearance: none;
+            background: #1E293B;
+            height: 6px;
+            border-radius: 999px;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #06B6D4;
+            cursor: pointer;
+            border: 2px solid #0F172A;
+            box-shadow: 0 0 10px rgba(6, 182, 212, 0.6);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- Toast Notification Container (Replaces alert/confirm) -->
+    <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Top Navigation / Avionics Header -->
+    <header class="sticky top-0 z-40 border-b border-slate-800/90 bg-slate-950/90 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <!-- Brand & Title -->
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-700 flex items-center justify-center shadow-lg shadow-cyan-500/20 border border-cyan-400/30 shrink-0">
+                    <!-- Aircraft Icon -->
+                    <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 2L14 9L21 12L14 14L12 22L10 14L3 12L10 9L12 2Z" />
+                    </svg>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                        <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-white">SMART FUEL CAP MONITOR</h1>
+                        <span class="px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider rounded-full bg-cyan-500/15 text-cyan-300 border border-cyan-500/30">
+                            USIM AEROSHIELD × TUDM
+                        </span>
+                    </div>
+                    <p class="text-xs text-slate-400">C-130 ESP32 Ultrasonic &amp; IR Thermal Fuel Level Telemetry System</p>
+                </div>
+            </div>
+
+            <!-- Connection & Control Actions -->
+            <div class="flex items-center gap-2 flex-wrap">
+                <!-- Mode Badge -->
+                <div id="connectionBadge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-mono">
+                    <span id="connDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse"></span>
+                    <span id="connText" class="text-amber-300 font-semibold">SIMULATOR MODE</span>
+                </div>
+
+                <!-- Audio Alarm Toggle -->
+                <button id="btnAudio" onclick="toggleAudio()" title="Toggle Cockpit Warning Audio"
+                    class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition active:scale-95">
+                    <svg id="audioIconOn" class="w-4 h-4 text-cyan-400 hidden" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+                    </svg>
+                    <svg id="audioIconOff" class="w-4 h-4 text-slate-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/>
+                    </svg>
+                    <span id="audioLabel">Audio: OFF</span>
+                </button>
+
+                <!-- Connect ESP32 USB Serial Button -->
+                <button id="btnConnectSerial" onclick="toggleSerialConnection()"
+                    class="px-3.5 py-1.5 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold shadow-lg shadow-cyan-600/25 flex items-center gap-1.5 transition active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M8 9l3 3-3 3m5 0h3M5 20h14a2 2 0 002-2V6a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+                    </svg>
+                    <span id="btnSerialText">Connect ESP32 (USB)</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Dashboard Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 py-5 space-y-5">
+
+        <!-- Master Warning Banner (Visible when Alarm is ACTIVE) -->
+        <div id="masterWarningBanner" class="hidden rounded-2xl bg-red-950/80 border-2 border-red-500 p-4 flex flex-col sm:flex-row items-center justify-between gap-4 alarm-active-panel">
+            <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-red-600 flex items-center justify-center shrink-0 animate-pulse shadow-lg shadow-red-600/50">
+                    <svg class="w-7 h-7 text-white" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+                    </svg>
+                </div>
+                <div>
+                    <h2 class="text-base sm:text-lg font-extrabold text-red-400 tracking-wide">MASTER WARNING: FUEL LEVEL DROP DETECTED!</h2>
+                    <p class="text-xs sm:text-sm text-red-200/90">Fuel drop exceeding <span class="font-mono font-bold">-400 lbs</span> threshold confirmed (2 consecutive readings). Inspect C-130 tank or cap integrity.</p>
+                </div>
+            </div>
+            <button onclick="resetOriginalLevel()" class="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-500 text-white text-xs font-bold uppercase tracking-wider shadow-lg shrink-0 transition active:scale-95">
+                Reset Baseline ('r')
+            </button>
+        </div>
+
+        <!-- Top Telemetry KPI Cards -->
+        <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+            <!-- Card 1: Current Fuel Quantity (Converted from Sonar cm to lbs) -->
+            <div class="panel rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Current Fuel Qty</span>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">SONAR</span>
+                </div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="valCurrentLevel" class="text-2xl sm:text-3xl font-mono font-bold text-white">----</span>
+                    <span class="text-xs font-mono text-slate-400">lbs</span>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-xs text-slate-400">
+                    <span>Baseline: <strong id="valOriginalLevel" class="font-mono text-slate-200">---- lbs</strong></span>
+                </div>
+            </div>
+
+            <!-- Card 2: Fuel Change -->
+            <div id="cardLevelChange" class="panel rounded-2xl p-4 relative overflow-hidden transition-colors">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Fuel Change</span>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">ALERT &lt; -400 lbs</span>
+                </div>
+                <div class="flex items-baseline gap-1.5 mt-1">
+                    <span id="valLevelChange" class="text-2xl sm:text-3xl font-mono font-bold text-emerald-400">0</span>
+                    <span class="text-xs font-mono text-slate-400">lbs</span>
+                </div>
+                <div class="mt-2 flex items-center justify-between text-xs">
+                    <span id="valDropStatus" class="text-emerald-400 font-medium">Stable Surface</span>
+                    <span id="valOverCount" class="font-mono text-[11px] text-slate-400">Confirm: 0/2</span>
+                </div>
+            </div>
+
+            <!-- Card 3: IR Thermal (MLX90614) -->
+            <div class="panel rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">IR Fuel / Vapor Temp</span>
+                    <span id="badgeMlx" class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">MLX90614</span>
+                </div>
+                <div class="flex items-baseline gap-3 mt-1">
+                    <div>
+                        <span id="valObjectTemp" class="text-2xl sm:text-3xl font-mono font-bold text-amber-400">--.-</span>
+                        <span class="text-xs font-mono text-slate-400">°C</span>
+                    </div>
+                    <div class="text-xs text-slate-400 border-l border-slate-700 pl-3">
+                        <div class="text-[10px] uppercase">Ambient</div>
+                        <div id="valAmbientTemp" class="font-mono font-semibold text-slate-200">--.- °C</div>
+                    </div>
+                </div>
+                <div class="mt-2 text-xs text-slate-400 flex items-center justify-between">
+                    <span>Speed of Sound:</span>
+                    <span id="valSpeedOfSound" class="font-mono text-cyan-300 font-semibold">343.0 m/s</span>
+                </div>
+            </div>
+
+            <!-- Card 4: Alarm & Hardware Output Status -->
+            <div id="cardAlarmStatus" class="panel rounded-2xl p-4 relative overflow-hidden">
+                <div class="flex items-center justify-between mb-1">
+                    <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Alarm &amp; Outputs</span>
+                    <span class="text-[10px] font-mono px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700">GPIO 19 / 23</span>
+                </div>
+                <div class="flex items-center gap-2 mt-1">
+                    <span id="valAlarmStatus" class="text-2xl sm:text-3xl font-mono font-extrabold text-emerald-400">NORMAL</span>
+                </div>
+                <div class="mt-2.5 flex items-center gap-4 text-xs">
+                    <div class="flex items-center gap-1.5">
+                        <span id="hwLedDot" class="w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all"></span>
+                        <span class="text-slate-300 font-mono text-[11px]">LED (D23)</span>
+                    </div>
+                    <div class="flex items-center gap-1.5">
+                        <span id="hwBuzzerDot" class="w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all"></span>
+                        <span class="text-slate-300 font-mono text-[11px]">BUZZER (D19)</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Middle Visual Section: Tank Cross-Section + C-130 Wing Map + Telemetry Chart -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            
+            <!-- Left Col (4 cols): Live Smart Cap Fuel Tank Cross-Section -->
+            <div class="lg:col-span-4 panel rounded-2xl p-5 flex flex-col justify-between">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">Smart Fuel Cap Tank Cross-Section</h3>
+                        <p class="text-xs text-slate-400">Real-time Ultrasonic &amp; IR Sensor View</p>
+                    </div>
+                    <button onclick="resetOriginalLevel()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-cyan-600/20 hover:text-cyan-300 hover:border-cyan-500/40 border border-slate-700 text-xs font-semibold text-slate-200 transition active:scale-95">
+                        Set Baseline ('r')
+                    </button>
+                </div>
+
+                <!-- Tank Cutaway Visualization -->
+                <div class="relative w-full h-72 rounded-2xl bg-slate-950 border-2 border-slate-700 overflow-hidden flex flex-col items-center">
+                    <!-- Top Cap Assembly -->
+                    <div class="w-32 h-5 bg-gradient-to-b from-slate-500 to-slate-700 rounded-b-lg border-x border-b border-slate-400 z-20 flex items-center justify-center shadow-md">
+                        <span class="text-[9px] font-mono font-bold text-slate-950 tracking-wider">FUEL CAP</span>
+                    </div>
+                    <!-- ESP32 Smart Cap Sensor Module under Cap -->
+                    <div class="w-24 h-7 bg-slate-800 border border-cyan-500/50 rounded-b-xl z-20 flex items-center justify-around px-2 shadow-lg shadow-cyan-500/10">
+                        <div class="w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-cyan-400" title="Ultrasonic TX"></div>
+                        <div class="w-2.5 h-2.5 rounded-full bg-amber-500/80 border border-amber-300" title="MLX90614 IR"></div>
+                        <div class="w-3.5 h-3.5 rounded-full bg-slate-900 border-2 border-cyan-400" title="Ultrasonic RX"></div>
+                    </div>
+
+                    <!-- Ultrasonic Waves & IR Cone -->
+                    <div class="relative w-full flex-1 flex justify-center overflow-hidden">
+                        <!-- IR Thermal Cone -->
+                        <div class="absolute top-0 w-24 h-44 bg-gradient-to-b from-amber-500/15 to-transparent pointer-events-none" style="clip-path: polygon(35% 0%, 65% 0%, 100% 100%, 0% 100%);"></div>
+                        <!-- Sonar Waves -->
+                        <div class="sonar-wave absolute top-1 w-14 h-3 border-b-2 border-cyan-400/80 rounded-full pointer-events-none"></div>
+                        <div class="sonar-wave-delay absolute top-1 w-14 h-3 border-b-2 border-cyan-400/80 rounded-full pointer-events-none"></div>
+
+                        <!-- Reference Lines (Original Level & Alert Threshold) -->
+                        <div id="lineBaseline" class="absolute left-0 right-0 border-t border-dashed border-emerald-400/80 z-10 flex justify-between px-2 transition-all duration-300" style="top: 38%;">
+                            <span class="text-[10px] font-mono bg-slate-950/80 text-emerald-400 px-1 -mt-2.5 rounded">BASE</span>
+                            <span id="labelBaseline" class="text-[10px] font-mono bg-slate-950/80 text-emerald-400 px-1 -mt-2.5 rounded">5,000 lbs</span>
+                        </div>
+                        <div id="lineAlert" class="absolute left-0 right-0 border-t border-dashed border-red-500/80 z-10 flex justify-between px-2 transition-all duration-300" style="top: 52%;">
+                            <span class="text-[10px] font-mono bg-slate-950/80 text-red-400 px-1 -mt-2.5 rounded">ALERT (-400 lbs)</span>
+                        </div>
+
+                        <!-- Fuel Quantity Indicator -->
+                        <div id="distanceBracket" class="absolute left-3 top-0 border-l border-cyan-400/60 flex items-center pl-1.5 transition-all duration-300 z-10" style="height: 38%;">
+                            <span id="bracketText" class="text-[10px] font-mono text-cyan-300 bg-slate-950/80 px-1 rounded">5,000 lbs</span>
+                        </div>
+
+                        <!-- Animated Jet-A1 Fuel Liquid -->
+                        <div id="fuelLiquid" class="absolute bottom-0 left-0 right-0 bg-gradient-to-b from-amber-500/75 via-amber-600/80 to-amber-900/95 border-t-2 border-amber-300 transition-all duration-300" style="height: 62%;">
+                            <!-- Subtle wave overlay -->
+                            <div class="fuel-wave w-[140%] h-3 bg-gradient-to-r from-transparent via-amber-200/30 to-transparent -mt-1.5"></div>
+                            <div class="absolute inset-0 flex items-center justify-center flex-col pointer-events-none">
+                                <span class="text-xs font-bold tracking-widest text-amber-100/90 drop-shadow">JET A-1 FUEL</span>
+                                <span id="tankTempLabel" class="text-[11px] font-mono text-amber-200/90 mt-0.5">26.5 °C</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tank Legend -->
+                <div class="mt-3 grid grid-cols-3 gap-2 text-center text-[11px] font-mono">
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-slate-400 text-[10px]">DROP LIMIT</div>
+                        <div class="text-red-400 font-bold">400 lbs</div>
+                    </div>
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-slate-400 text-[10px]">RECOVER</div>
+                        <div class="text-emerald-400 font-bold">&lt; 200 lbs</div>
+                    </div>
+                    <div class="bg-slate-900/80 rounded-xl p-2 border border-slate-800">
+                        <div class="text-slate-400 text-[10px]">SAMPLE</div>
+                        <div class="text-cyan-400 font-bold">500 ms</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Col (8 cols): C-130 Aircraft Tank Selector + Real-time Telemetry Chart -->
+            <div class="lg:col-span-8 flex flex-col gap-5">
+                
+                <!-- C-130 Hercules Wing Tank Overview -->
+                <div class="panel rounded-2xl p-5">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">C-130 Hercules Fuel Tank Allocation</h3>
+                            <p class="text-xs text-slate-400">Select the tank position where the Smart Fuel Cap module is mounted</p>
+                        </div>
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button onclick="selectTank(1, 'Main Tank #1 (Left Outer)')" id="btnTank1" class="tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-500 transition">TANK #1</button>
+                            <button onclick="selectTank(2, 'Main Tank #2 (Left Inner)')" id="btnTank2" class="tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-cyan-500 bg-cyan-500/20 text-cyan-300 font-bold transition">TANK #2</button>
+                            <button onclick="selectTank(3, 'Main Tank #3 (Right Inner)')" id="btnTank3" class="tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-500 transition">TANK #3</button>
+                            <button onclick="selectTank(4, 'Main Tank #4 (Right Outer)')" id="btnTank4" class="tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-500 transition">TANK #4</button>
+                        </div>
+                    </div>
+
+                    <!-- Top-Down SVG Schematic of C-130 Wing & Fuel Tanks -->
+                    <div class="relative w-full bg-slate-950/80 rounded-xl border border-slate-800 p-3 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <svg viewBox="0 0 600 180" class="w-full max-w-lg h-32 sm:h-36 mx-auto">
+                            <!-- Grid lines -->
+                            <defs>
+                                <pattern id="grid" width="20" height="20" patternUnits="userSpaceOnUse">
+                                    <path d="M 20 0 L 0 0 0 20" fill="none" stroke="rgba(51,65,85,0.25)" stroke-width="1"/>
+                                </pattern>
+                            </defs>
+                            <rect width="600" height="180" fill="url(#grid)" rx="8"/>
+
+                            <!-- C-130 Fuselage -->
+                            <path d="M 285 15 Q 300 5 315 15 L 318 145 L 308 172 L 292 172 L 282 145 Z" fill="#1E293B" stroke="#475569" stroke-width="1.5"/>
+                            <!-- Tailplane -->
+                            <path d="M 245 152 L 355 152 L 348 166 L 252 166 Z" fill="#1E293B" stroke="#475569" stroke-width="1.5"/>
+                            <!-- Main High Wing -->
+                            <path d="M 40 72 L 282 55 L 318 55 L 560 72 L 555 98 L 318 108 L 282 108 L 45 98 Z" fill="#1E293B" stroke="#64748B" stroke-width="1.5"/>
+
+                            <!-- 4 Turboprop Engines -->
+                            <rect x="135" y="42" width="14" height="32" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+                            <rect x="215" y="38" width="14" height="32" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+                            <rect x="371" y="38" width="14" height="32" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+                            <rect x="451" y="42" width="14" height="32" rx="4" fill="#334155" stroke="#94A3B8" stroke-width="1"/>
+
+                            <!-- Tank #1 (Left Outer) -->
+                            <rect id="svgTank1" x="68" y="75" width="60" height="19" rx="4" fill="#0F172A" stroke="#475569" stroke-width="1.5" class="cursor-pointer transition-all" onclick="selectTank(1, 'Main Tank #1 (Left Outer)')"/>
+                            <text id="svgText1" x="98" y="88" text-anchor="middle" fill="#94A3B8" font-size="9" font-family="JetBrains Mono" pointer-events="none">T1</text>
+
+                            <!-- Tank #2 (Left Inner - Default Active) -->
+                            <rect id="svgTank2" x="158" y="70" width="95" height="24" rx="4" fill="rgba(6,182,212,0.3)" stroke="#06B6D4" stroke-width="2" class="cursor-pointer transition-all" onclick="selectTank(2, 'Main Tank #2 (Left Inner)')"/>
+                            <text id="svgText2" x="205" y="85" text-anchor="middle" fill="#E0F2FE" font-size="10" font-weight="bold" font-family="JetBrains Mono" pointer-events="none">T2 [CAP]</text>
+
+                            <!-- Tank #3 (Right Inner) -->
+                            <rect id="svgTank3" x="347" y="70" width="95" height="24" rx="4" fill="#0F172A" stroke="#475569" stroke-width="1.5" class="cursor-pointer transition-all" onclick="selectTank(3, 'Main Tank #3 (Right Inner)')"/>
+                            <text id="svgText3" x="394" y="85" text-anchor="middle" fill="#94A3B8" font-size="10" font-family="JetBrains Mono" pointer-events="none">T3</text>
+
+                            <!-- Tank #4 (Right Outer) -->
+                            <rect id="svgTank4" x="472" y="75" width="60" height="19" rx="4" fill="#0F172A" stroke="#475569" stroke-width="1.5" class="cursor-pointer transition-all" onclick="selectTank(4, 'Main Tank #4 (Right Outer)')"/>
+                            <text id="svgText4" x="502" y="88" text-anchor="middle" fill="#94A3B8" font-size="9" font-family="JetBrains Mono" pointer-events="none">T4</text>
+                        </svg>
+
+                        <div class="text-xs space-y-1.5 min-w-[170px] border-t sm:border-t-0 sm:border-l border-slate-800 pt-3 sm:pt-0 sm:pl-4 w-full sm:w-auto">
+                            <div class="text-slate-400 uppercase text-[10px] font-bold tracking-wider">Active Sensor Node</div>
+                            <div id="activeTankName" class="font-semibold text-cyan-300">Main Tank #2 (Left Inner)</div>
+                            <div class="text-[11px] text-slate-400 font-mono">MCU: ESP32-WROOM-32</div>
+                            <div class="text-[11px] text-slate-400 font-mono">Filter: 5-Sample Median</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Real-Time Telemetry Trend Chart -->
+                <div class="panel rounded-2xl p-5 flex-1 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white">Real-Time Fuel Change Trend (lbs)</h3>
+                            <p class="text-xs text-slate-400">Fuel weight change graph (pounds) relative to Baseline</p>
+                        </div>
+                        <div class="flex items-center gap-3 text-[11px] font-mono">
+                            <span class="flex items-center gap-1.5 text-cyan-300"><span class="w-2.5 h-0.5 bg-cyan-400 inline-block"></span> Fuel Change (lbs)</span>
+                            <span class="flex items-center gap-1.5 text-red-400"><span class="w-2.5 h-0.5 bg-red-500 inline-block"></span> Alert (-400 lbs)</span>
+                        </div>
+                    </div>
+                    <div class="relative w-full h-44 bg-slate-950/90 rounded-xl border border-slate-800 overflow-hidden">
+                        <canvas id="telemetryChart" class="w-full h-full block"></canvas>
+                    </div>
+                </div>
+
+            </div>
+        </section>
+
+        <!-- Bottom Section: Simulator Controls & Live Serial Monitor / Event Logs -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            
+            <!-- Interactive Demo Simulator Panel (5 cols) -->
+            <div id="simulatorPanel" class="lg:col-span-5 panel rounded-2xl p-5 space-y-4">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <h3 class="text-sm font-bold text-white flex items-center gap-2">
+                            <span>Demo Simulator &amp; Calibration</span>
+                            <span class="px-2 py-0.5 text-[10px] rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30 font-mono">DEMO</span>
+                        </h3>
+                        <p class="text-xs text-slate-400">Test ESP32 alarm logic without physical hardware</p>
+                    </div>
+                    <button onclick="resetOriginalLevel()" class="px-3 py-1.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 text-xs font-semibold transition active:scale-95">
+                        Reset Baseline
+                    </button>
+                </div>
+
+                <!-- Scenario Quick Buttons -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button onclick="setSimScenario('normal')" id="scenNormal" class="py-2 px-2 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 transition active:scale-95">
+                        Normal Flight
+                    </button>
+                    <button onclick="setSimScenario('leak')" id="scenLeak" class="py-2 px-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-red-500/20 text-slate-300 hover:text-red-300 border border-slate-700 transition active:scale-95">
+                        Simulate Leak
+                    </button>
+                    <button onclick="setSimScenario('refuel')" id="scenRefuel" class="py-2 px-2 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-emerald-500/20 text-slate-300 hover:text-emerald-300 border border-slate-700 transition active:scale-95">
+                        Refuel / Recover
+                    </button>
+                </div>
+
+                <!-- Manual Sliders -->
+                <div class="space-y-3 pt-1">
+                    <div>
+                        <div class="flex justify-between text-xs mb-1">
+                            <span class="text-slate-300">Simulated Fuel Quantity (C-130 Tank)</span>
+                            <span id="simDistLabel" class="font-mono text-cyan-300 font-bold">5,000 lbs</span>
+                        </div>
+                        <input id="simDistSlider" type="range" min="1000" max="7000" step="20" value="5000" class="w-full" oninput="onManualSliderChange()">
+                        <div class="flex justify-between text-[10px] font-mono text-slate-500 mt-0.5">
+                            <span>1,000 lbs (Low)</span>
+                            <span>1 cm ≈ 200 lbs</span>
+                            <span>7,000 lbs (Full)</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">Ambient Temp</span>
+                                <span id="simAmbLabel" class="font-mono text-amber-300">28.0 °C</span>
+                            </div>
+                            <input id="simAmbSlider" type="range" min="-10" max="60" step="0.5" value="28.0" class="w-full" oninput="onManualSliderChange()">
+                        </div>
+                        <div>
+                            <div class="flex justify-between text-xs mb-1">
+                                <span class="text-slate-300">Fuel Surface</span>
+                                <span id="simObjLabel" class="font-mono text-amber-300">26.0 °C</span>
+                            </div>
+                            <input id="simObjSlider" type="range" min="-10" max="60" step="0.5" value="26.0" class="w-full" oninput="onManualSliderChange()">
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Pinout Quick Reference -->
+                <div class="pt-2 border-t border-slate-800/80 text-[11px] font-mono text-slate-400 flex flex-wrap gap-x-4 gap-y-1">
+                    <span>TRIG: <strong class="text-slate-200">D5</strong></span>
+                    <span>ECHO: <strong class="text-slate-200">D18</strong></span>
+                    <span>BUZZ: <strong class="text-slate-200">D19</strong></span>
+                    <span>LED: <strong class="text-slate-200">D23</strong></span>
+                    <span>I2C: <strong class="text-slate-200">21/22</strong></span>
+                    <span>BTN: <strong class="text-slate-200">D12</strong></span>
+                </div>
+            </div>
+
+            <!-- Live Serial Monitor & Data Logger (7 cols) -->
+            <div class="lg:col-span-7 panel rounded-2xl p-5 flex flex-col">
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <div>
+                        <h3 class="text-sm font-bold text-white">ESP32 Serial Monitor &amp; Flight Data Log</h3>
+                        <p class="text-xs text-slate-400">Baud Rate: 115200 bps • Auto-parsing your ESP32 output</p>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <button onclick="exportCSV()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-cyan-300 flex items-center gap-1.5 transition active:scale-95">
+                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/>
+                            </svg>
+                            <span>Export CSV</span>
+                        </button>
+                        <button onclick="clearLogs()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-300 transition active:scale-95">
+                            Clear
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Terminal Log Box -->
+                <div id="serialLogBox" class="flex-1 min-h-[190px] max-h-[220px] overflow-y-auto rounded-xl bg-slate-950 border border-slate-800 p-3 font-mono text-[11px] leading-relaxed text-slate-300 space-y-1">
+                    <div class="text-cyan-400">[SYSTEM] Smart Fuel Cap Monitor initialized (USIM AEROSHIELD × TUDM).</div>
+                    <div class="text-slate-400">[INFO] Simulator active. Click "Connect ESP32 (USB)" in Chrome/Edge to read live hardware data.</div>
+                </div>
+            </div>
+
+        </section>
+    </main>
+
+    <!-- Footer -->
+    <footer class="border-t border-slate-800/80 py-3 px-4 text-center text-xs text-slate-500">
+        C-130 Smart Fuel Cap Monitor PoC • Aviation Innovation Competition (USIM AEROSHIELD × TUDM)
+    </footer>
+
+    <!-- Application Logic -->
+    <script>
+        // ======================== ESP32 SYSTEM CONSTANTS ========================
+        // Mirrors your ESP32 firmware configuration exactly
+        const DROP_ALERT_CM = 2.0;    // Alarm triggers if level drops more than 2.0 cm (-400 lbs)
+        const RECOVER_CM    = 1.0;    // Alarm clears when drop is less than 1.0 cm (< 200 lbs)
+        const CONFIRM_READS = 2;      // Consecutive readings before alarm triggers
+        const SAMPLE_TIME   = 500;    // 500 ms telemetry sampling interval
+        const BLINK_TIME    = 250;    // 250 ms LED & Buzzer blink interval
+
+        // C-130 Tank Calibration (cm distance from cap -> fuel quantity in pounds)
+        // Sensor at 5 cm = 7,000 lbs (Full), 35 cm = 1,000 lbs (Low), 40 cm = 0 lbs (Empty)
+        const MAX_EMPTY_DIST_CM = 40.0;
+        const LBS_PER_CM        = 200.0;
+
+        function cmToLbs(distCm) {
+            if (!isFinite(distCm)) return NaN;
+            return Math.max(0, (MAX_EMPTY_DIST_CM - distCm) * LBS_PER_CM);
+        }
+
+        function lbsToCm(lbs) {
+            return MAX_EMPTY_DIST_CM - (lbs / LBS_PER_CM);
+        }
+
+        function formatLbs(lbs) {
+            if (!isFinite(lbs)) return '----';
+            return Math.round(lbs).toLocaleString('en-US');
+        }
+
+        // ======================== APPLICATION STATE ========================
+        const state = {
+            mode: 'simulator', // 'simulator' | 'serial'
+            port: null,
+            reader: null,
+            writer: null,
+            readableStreamClosed: null,
+            writableStreamClosed: null,
+            keepReading: false,
+
+            // Telemetry values (stored in cm to match ESP32 firmware, displayed in lbs)
+            originalLevel: 15.0, // 5,000 lbs baseline
+            currentLevel: 15.0,  // 5,000 lbs current
+            levelChange: 0.0,    // negative = level dropped
+            ambientTemp: 28.0,
+            objectTemp: 26.0,
+            mlxReady: true,
+            alarmTriggered: false,
+            overCount: 0,
+            blinkState: false,
+
+            // Simulator state
+            simScenario: 'normal', // 'normal' | 'leak' | 'refuel' | 'manual'
+            simTargetCm: 15.0,
+            activeTank: 'Main Tank #2 (Left Inner)',
+
+            // Audio state
+            audioEnabled: false,
+            audioCtx: null,
+
+            // Chart & CSV History
+            history: [], // { time, original, current, change, ambient, object, alarm }
+            maxChartPoints: 60
+        };
+
+        // ======================== ENGLISH UI STRINGS ========================
+        const uiStrings = {
+            modeSimulator: 'SIMULATOR MODE',
+            modeSerial: 'ESP32 LIVE (USB)',
+            btnConnect: 'Connect ESP32 (USB)',
+            btnDisconnect: 'Disconnect ESP32',
+            audioOn: 'Audio: ON',
+            audioOff: 'Audio: OFF',
+            statusStable: 'Stable Surface',
+            statusCaution: 'Caution: Dropping',
+            statusCritical: 'CRITICAL DROP',
+            lblConfirm: 'Confirm',
+            alarmActive: 'ACTIVE',
+            alarmNormal: 'NORMAL',
+            toastAudioOn: 'Cockpit warning audio enabled (test buzzer played).',
+            toastAudioOff: 'Cockpit warning audio muted.',
+            toastAudioErr: 'Audio is not supported by this browser.',
+            toastSerialUnsup: 'Web Serial API requires Google Chrome or Microsoft Edge on PC/Laptop. Please use Simulator Mode.',
+            toastSerialOk: 'Connected to ESP32 (115200 baud)!',
+            toastSerialDisc: 'ESP32 disconnected. Returned to Simulator Mode.',
+            toastResetSent: "Command 'r' sent to ESP32 to set new Original Level.",
+            toastResetFail: 'Failed to send command to ESP32.',
+            toastBaseSet: 'New baseline set at',
+            toastLeakWarn: 'WARNING: Fuel level dropped by more than 400 lbs!',
+            toastNoCsv: 'No data available to export.',
+            toastCsvOk: 'Telemetry data exported to CSV!'
+        };
+
+        function t(key) {
+            return uiStrings[key] || key;
+        }
+
+        // ======================== DOM ELEMENTS ========================
+        const el = {
+            connDot: document.getElementById('connDot'),
+            connText: document.getElementById('connText'),
+            btnSerialText: document.getElementById('btnSerialText'),
+            masterWarning: document.getElementById('masterWarningBanner'),
+            
+            valCurrentLevel: document.getElementById('valCurrentLevel'),
+            valOriginalLevel: document.getElementById('valOriginalLevel'),
+            valLevelChange: document.getElementById('valLevelChange'),
+            valDropStatus: document.getElementById('valDropStatus'),
+            valOverCount: document.getElementById('valOverCount'),
+            valObjectTemp: document.getElementById('valObjectTemp'),
+            valAmbientTemp: document.getElementById('valAmbientTemp'),
+            valSpeedOfSound: document.getElementById('valSpeedOfSound'),
+            valAlarmStatus: document.getElementById('valAlarmStatus'),
+            badgeMlx: document.getElementById('badgeMlx'),
+
+            cardLevelChange: document.getElementById('cardLevelChange'),
+            cardAlarmStatus: document.getElementById('cardAlarmStatus'),
+            hwLedDot: document.getElementById('hwLedDot'),
+            hwBuzzerDot: document.getElementById('hwBuzzerDot'),
+
+            fuelLiquid: document.getElementById('fuelLiquid'),
+            lineBaseline: document.getElementById('lineBaseline'),
+            labelBaseline: document.getElementById('labelBaseline'),
+            lineAlert: document.getElementById('lineAlert'),
+            distanceBracket: document.getElementById('distanceBracket'),
+            bracketText: document.getElementById('bracketText'),
+            tankTempLabel: document.getElementById('tankTempLabel'),
+
+            simDistSlider: document.getElementById('simDistSlider'),
+            simDistLabel: document.getElementById('simDistLabel'),
+            simAmbSlider: document.getElementById('simAmbSlider'),
+            simAmbLabel: document.getElementById('simAmbLabel'),
+            simObjSlider: document.getElementById('simObjSlider'),
+            simObjLabel: document.getElementById('simObjLabel'),
+
+            serialLogBox: document.getElementById('serialLogBox'),
+            canvas: document.getElementById('telemetryChart')
+        };
+
+        // ======================== TOAST NOTIFICATIONS ========================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toastContainer');
+            const colors = {
+                info: 'bg-slate-900 border-cyan-500/60 text-cyan-200',
+                success: 'bg-emerald-950/95 border-emerald-500/60 text-emerald-200',
+                warning: 'bg-amber-950/95 border-amber-500/60 text-amber-200',
+                error: 'bg-red-950/95 border-red-500/60 text-red-200'
+            };
+            const toast = document.createElement('div');
+            toast.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs font-medium backdrop-blur-md transition-all duration-300 ${colors[type] || colors.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transform = 'translateY(8px)';
+                setTimeout(() => toast.remove(), 300);
+            }, 3500);
+        }
+
+        // ======================== SERIAL LOGGING ========================
+        function appendLog(text, colorClass = 'text-slate-300') {
+            const time = new Date().toLocaleTimeString('en-GB', { hour12: false });
+            const div = document.createElement('div');
+            div.className = colorClass;
+            div.textContent = `[${time}] ${text}`;
+            el.serialLogBox.appendChild(div);
+
+            // Keep max 120 lines for performance
+            while (el.serialLogBox.children.length > 120) {
+                el.serialLogBox.removeChild(el.serialLogBox.firstChild);
+            }
+            el.serialLogBox.scrollTop = el.serialLogBox.scrollHeight;
+        }
+
+        function clearLogs() {
+            el.serialLogBox.innerHTML = '';
+            appendLog('Log cleared.', 'text-slate-500');
+        }
+
+        // ======================== AUDIO WARNING (Web Audio API) ========================
+        function playBeep(freq = 1200, duration = 0.14) {
+            if (!state.audioEnabled || !state.audioCtx) return;
+            try {
+                if (state.audioCtx.state === 'suspended') {
+                    state.audioCtx.resume();
+                }
+                const osc = state.audioCtx.createOscillator();
+                const gain = state.audioCtx.createGain();
+                osc.type = 'square';
+                osc.frequency.setValueAtTime(freq, state.audioCtx.currentTime);
+
+                gain.gain.setValueAtTime(0.22, state.audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, state.audioCtx.currentTime + duration);
+
+                osc.connect(gain);
+                gain.connect(state.audioCtx.destination);
+                osc.start();
+                osc.stop(state.audioCtx.currentTime + duration);
+            } catch (err) {
+                // Ignore audio playback errors if blocked by browser policy
+            }
+        }
+
+        async function toggleAudio() {
+            const btnAudio = document.getElementById('btnAudio');
+            if (!state.audioEnabled) {
+                try {
+                    if (!state.audioCtx) {
+                        const AudioContext = window.AudioContext || window.webkitAudioContext;
+                        state.audioCtx = new AudioContext();
+                    }
+                    if (state.audioCtx.state === 'suspended') {
+                        await state.audioCtx.resume();
+                    }
+                    state.audioEnabled = true;
+                    document.getElementById('audioIconOn').classList.remove('hidden');
+                    document.getElementById('audioIconOff').classList.add('hidden');
+                    document.getElementById('audioLabel').textContent = t('audioOn');
+                    btnAudio.className = 'px-3 py-1.5 rounded-xl bg-cyan-600/25 hover:bg-cyan-600/35 border border-cyan-500/60 text-xs font-semibold text-cyan-200 flex items-center gap-1.5 transition active:scale-95';
+                    
+                    // Play audible dual-tone test beep immediately
+                    playBeep(880, 0.12);
+                    setTimeout(() => playBeep(1320, 0.12), 140);
+                    showToast(t('toastAudioOn'), 'success');
+                } catch (err) {
+                    showToast(t('toastAudioErr'), 'error');
+                }
+            } else {
+                state.audioEnabled = false;
+                document.getElementById('audioIconOn').classList.add('hidden');
+                document.getElementById('audioIconOff').classList.remove('hidden');
+                document.getElementById('audioLabel').textContent = t('audioOff');
+                btnAudio.className = 'px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1.5 transition active:scale-95';
+                showToast(t('toastAudioOff'), 'info');
+            }
+        }
+
+        // ======================== WEB SERIAL API (ESP32 USB) ========================
+        async function toggleSerialConnection() {
+            if (state.mode === 'serial') {
+                await disconnectSerial();
+                return;
+            }
+
+            if (!('serial' in navigator)) {
+                showToast(t('toastSerialUnsup'), 'warning');
+                appendLog('ERROR: Web Serial API not supported in this browser.', 'text-amber-400');
+                return;
+            }
+
+            try {
+                state.port = await navigator.serial.requestPort();
+                await state.port.open({ baudRate: 115200 });
+
+                state.mode = 'serial';
+                state.keepReading = true;
+                updateConnectionUI(true);
+                showToast(t('toastSerialOk'), 'success');
+                appendLog('Connected to ESP32 via USB Serial at 115200 baud.', 'text-emerald-400');
+
+                // Set up text encoder for sending 'r' reset command
+                const textEncoder = new TextEncoderStream();
+                state.writableStreamClosed = textEncoder.readable.pipeTo(state.port.writable);
+                state.writer = textEncoder.writable.getWriter();
+
+                // Set up text decoder for reading ESP32 Serial.println() output
+                const textDecoder = new TextDecoderStream();
+                state.readableStreamClosed = state.port.readable.pipeTo(textDecoder.writable);
+                state.reader = textDecoder.readable.getReader();
+
+                readSerialLoop();
+            } catch (err) {
+                appendLog(`Serial connection cancelled/failed: ${err.message}`, 'text-amber-400');
+            }
+        }
+
+        async function readSerialLoop() {
+            let lineBuffer = '';
+            try {
+                while (state.keepReading) {
+                    const { value, done } = await state.reader.read();
+                    if (done) break;
+                    if (value) {
+                        lineBuffer += value;
+                        const lines = lineBuffer.split(/\r?\n/);
+                        lineBuffer = lines.pop(); // Keep incomplete trailing line
+                        for (const rawLine of lines) {
+                            const line = rawLine.trim();
+                            if (line.length > 0) {
+                                parseSerialLine(line);
+                            }
+                        }
+                    }
+                }
+            } catch (err) {
+                appendLog(`Serial read error: ${err.message}`, 'text-red-400');
+            } finally {
+                if (state.mode === 'serial') {
+                    await disconnectSerial();
+                }
+            }
+        }
+
+        async function disconnectSerial() {
+            state.keepReading = false;
+            try {
+                if (state.reader) {
+                    await state.reader.cancel();
+                    await state.readableStreamClosed.catch(() => {});
+                    state.reader = null;
+                }
+                if (state.writer) {
+                    await state.writer.close();
+                    await state.writableStreamClosed.catch(() => {});
+                    state.writer = null;
+                }
+                if (state.port) {
+                    await state.port.close();
+                    state.port = null;
+                }
+            } catch (err) {
+                // Ignore cleanup errors
+            }
+
+            state.mode = 'simulator';
+            updateConnectionUI(false);
+            showToast(t('toastSerialDisc'), 'info');
+            appendLog('Disconnected from ESP32. Switched back to Simulator Mode.', 'text-amber-400');
+        }
+
+        function parseSerialLine(line) {
+            // Color-coded serial log display
+            if (line.includes('WARNING:') || line.includes('ERROR:')) {
+                appendLog(line, 'text-red-400 font-semibold');
+            } else if (line.includes('NEW ORIGINAL LEVEL') || line.includes('MLX90614 detected')) {
+                appendLog(line, 'text-emerald-400 font-semibold');
+            } else if (line.startsWith('---') || line.startsWith('===')) {
+                appendLog(line, 'text-slate-600');
+            } else {
+                appendLog(line, 'text-slate-300');
+            }
+
+            // Parse ESP32 key-value outputs
+            if (line.includes('MLX90614 detected')) {
+                state.mlxReady = true;
+            } else if (line.includes('MLX90614 not detected')) {
+                state.mlxReady = false;
+            }
+
+            const origMatch = line.match(/Original Level\s*:\s*([-+]?\d*\.?\d+)/i);
+            if (origMatch) state.originalLevel = parseFloat(origMatch[1]);
+
+            const currMatch = line.match(/Current Level\s*:\s*([-+]?\d*\.?\d+)/i);
+            if (currMatch) state.currentLevel = parseFloat(currMatch[1]);
+
+            const chgMatch = line.match(/Level Change\s*:\s*([-+]?\d*\.?\d+)/i);
+            if (chgMatch) state.levelChange = parseFloat(chgMatch[1]);
+
+            const ambMatch = line.match(/Ambient Temp\s*:\s*([-+]?\d*\.?\d+)/i);
+            if (ambMatch) state.ambientTemp = parseFloat(ambMatch[1]);
+
+            const objMatch = line.match(/Object Temp\s*:\s*([-+]?\d*\.?\d+)/i);
+            if (objMatch) state.objectTemp = parseFloat(objMatch[1]);
+
+            const alarmMatch = line.match(/Alarm Status\s*:\s*(ACTIVE|NORMAL)/i);
+            if (alarmMatch) {
+                const prevAlarm = state.alarmTriggered;
+                state.alarmTriggered = alarmMatch[1].toUpperCase() === 'ACTIVE';
+                state.overCount = state.alarmTriggered ? CONFIRM_READS : 0;
+
+                if (!prevAlarm && state.alarmTriggered) {
+                    showToast(t('toastLeakWarn'), 'error');
+                }
+                // Alarm Status is the last line of each ESP32 sample packet
+                recordHistoryPoint();
+                updateUI();
+            }
+        }
+
+        function updateConnectionUI(isSerial) {
+            if (isSerial) {
+                el.connDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#10B981]';
+                el.connText.textContent = t('modeSerial');
+                el.connText.className = 'text-emerald-300 font-semibold';
+                el.btnSerialText.textContent = t('btnDisconnect');
+                document.getElementById('simulatorPanel').classList.add('opacity-50', 'pointer-events-none');
+            } else {
+                el.connDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse';
+                el.connText.textContent = t('modeSimulator');
+                el.connText.className = 'text-amber-300 font-semibold';
+                el.btnSerialText.textContent = t('btnConnect');
+                document.getElementById('simulatorPanel').classList.remove('opacity-50', 'pointer-events-none');
+            }
+        }
+
+        // ======================== RESET BASELINE ('r') ========================
+        async function resetOriginalLevel() {
+            if (state.mode === 'serial' && state.writer) {
+                try {
+                    await state.writer.write('r');
+                    showToast(t('toastResetSent'), 'success');
+                    appendLog("TX -> 'r' (Reset Original Level command sent)", 'text-cyan-400');
+                } catch (err) {
+                    showToast(t('toastResetFail'), 'error');
+                }
+            } else {
+                // Simulator reset matches ESP32 setOriginalLevel()
+                state.originalLevel = state.currentLevel;
+                state.levelChange = 0;
+                state.alarmTriggered = false;
+                state.overCount = 0;
+                const baseLbs = formatLbs(cmToLbs(state.originalLevel));
+                appendLog(`===== NEW ORIGINAL LEVEL: ${baseLbs} lbs =====`, 'text-emerald-400 font-semibold');
+                showToast(`${t('toastBaseSet')} ${baseLbs} lbs`, 'success');
+                updateUI();
+            }
+        }
+
+        // ======================== C-130 TANK SELECTOR ========================
+        function selectTank(tankNum, tankLabel) {
+            state.activeTank = tankLabel;
+            document.getElementById('activeTankName').textContent = tankLabel;
+
+            for (let i = 1; i <= 4; i++) {
+                const btn = document.getElementById(`btnTank${i}`);
+                const rect = document.getElementById(`svgTank${i}`);
+                const txt = document.getElementById(`svgText${i}`);
+
+                if (i === tankNum) {
+                    btn.className = 'tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-cyan-500 bg-cyan-500/20 text-cyan-300 font-bold transition';
+                    rect.setAttribute('fill', 'rgba(6,182,212,0.3)');
+                    rect.setAttribute('stroke', '#06B6D4');
+                    rect.setAttribute('stroke-width', '2');
+                    txt.setAttribute('fill', '#E0F2FE');
+                    txt.setAttribute('font-weight', 'bold');
+                    txt.textContent = `T${i} [CAP]`;
+                } else {
+                    btn.className = 'tank-btn px-2.5 py-1 rounded-lg text-xs font-mono border border-slate-700 bg-slate-800 text-slate-300 hover:border-cyan-500 transition';
+                    rect.setAttribute('fill', '#0F172A');
+                    rect.setAttribute('stroke', '#475569');
+                    rect.setAttribute('stroke-width', '1.5');
+                    txt.setAttribute('fill', '#94A3B8');
+                    txt.setAttribute('font-weight', 'normal');
+                    txt.textContent = `T${i}`;
+                }
+            }
+            appendLog(`Active Smart Fuel Cap node switched to ${tankLabel}.`, 'text-cyan-400');
+        }
+
+        // ======================== INTERACTIVE SIMULATOR ========================
+        function setSimScenario(scenario) {
+            state.simScenario = scenario;
+
+            const btnNormal = document.getElementById('scenNormal');
+            const btnLeak   = document.getElementById('scenLeak');
+            const btnRefuel = document.getElementById('scenRefuel');
+
+            const inactive = 'py-2 px-2 rounded-xl text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 transition active:scale-95';
+            btnNormal.className = inactive + ' hover:bg-cyan-500/20 hover:text-cyan-300';
+            btnLeak.className   = inactive + ' hover:bg-red-500/20 hover:text-red-300';
+            btnRefuel.className = inactive + ' hover:bg-emerald-500/20 hover:text-emerald-300';
+
+            if (scenario === 'normal') {
+                btnNormal.className = 'py-2 px-2 rounded-xl text-xs font-semibold bg-cyan-500/20 text-cyan-300 border border-cyan-500/50 transition active:scale-95';
+                appendLog('[SIM] Scenario set to Normal Flight (stable fuel level).', 'text-cyan-400');
+            } else if (scenario === 'leak') {
+                btnLeak.className = 'py-2 px-2 rounded-xl text-xs font-semibold bg-red-500/20 text-red-300 border border-red-500/50 transition active:scale-95';
+                appendLog('[SIM] Scenario set to Simulate Leak (rapid fuel drop).', 'text-red-400');
+            } else if (scenario === 'refuel') {
+                btnRefuel.className = 'py-2 px-2 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/50 transition active:scale-95';
+                appendLog('[SIM] Scenario set to Refuel / Recover.', 'text-emerald-400');
+            }
+        }
+
+        function onManualSliderChange() {
+            state.simScenario = 'manual';
+            const lbsVal = parseFloat(el.simDistSlider.value);
+            state.simTargetCm = lbsToCm(lbsVal);
+            state.ambientTemp = parseFloat(el.simAmbSlider.value);
+            state.objectTemp  = parseFloat(el.simObjSlider.value);
+
+            el.simDistLabel.textContent = `${formatLbs(lbsVal)} lbs`;
+            el.simAmbLabel.textContent  = `${state.ambientTemp.toFixed(1)} °C`;
+            el.simObjLabel.textContent  = `${state.objectTemp.toFixed(1)} °C`;
+        }
+
+        function runSimulatorTick() {
+            if (state.mode !== 'simulator') return;
+
+            // Update simulated level based on active scenario
+            if (state.simScenario === 'normal') {
+                const noise = (Math.random() - 0.5) * 0.14;
+                state.currentLevel = state.originalLevel + noise;
+            } else if (state.simScenario === 'leak') {
+                // Distance from cap increases as fuel level drops
+                state.currentLevel = Math.min(35.0, state.currentLevel + 0.35 + (Math.random() * 0.1));
+            } else if (state.simScenario === 'refuel') {
+                // Distance decreases back toward baseline (or fuller)
+                if (state.currentLevel > state.originalLevel) {
+                    state.currentLevel = Math.max(state.originalLevel, state.currentLevel - 0.45);
+                } else {
+                    state.currentLevel = Math.max(5.0, state.currentLevel - 0.1);
+                }
+            } else if (state.simScenario === 'manual') {
+                const noise = (Math.random() - 0.5) * 0.06;
+                state.currentLevel = state.simTargetCm + noise;
+            }
+
+            // Sync slider label in automatic scenarios
+            if (state.simScenario !== 'manual') {
+                const currentLbs = cmToLbs(state.currentLevel);
+                el.simDistSlider.value = Math.min(7000, Math.max(1000, Math.round(currentLbs)));
+                el.simDistLabel.textContent = `${formatLbs(currentLbs)} lbs`;
+            }
+
+            // Exact ESP32 alarm detection & hysteresis logic
+            const drop = state.currentLevel - state.originalLevel; // positive = level dropped
+            state.levelChange = -drop;                             // negative = level dropped
+
+            const prevAlarm = state.alarmTriggered;
+            if (!state.alarmTriggered) {
+                if (drop > DROP_ALERT_CM) {
+                    state.overCount++;
+                } else {
+                    state.overCount = 0;
+                }
+
+                if (state.overCount >= CONFIRM_READS) {
+                    state.alarmTriggered = true;
+                    appendLog('WARNING: FUEL LEVEL DROPPED! Alarm Status: ACTIVE', 'text-red-400 font-semibold');
+                }
+            } else {
+                if (drop < RECOVER_CM) {
+                    state.alarmTriggered = false;
+                    state.overCount = 0;
+                    appendLog('Fuel level recovered within safe threshold. Alarm Status: NORMAL', 'text-emerald-400');
+                }
+            }
+
+            if (prevAlarm !== state.alarmTriggered && state.alarmTriggered) {
+                showToast(t('toastLeakWarn'), 'error');
+            }
+
+            recordHistoryPoint();
+            updateUI();
+        }
+
+        // ======================== LED & BUZZER BLINK LOOP (250ms) ========================
+        function updateHardwareBlink() {
+            if (state.alarmTriggered) {
+                state.blinkState = !state.blinkState;
+                if (state.blinkState) {
+                    el.hwLedDot.className = 'w-3 h-3 rounded-full bg-red-500 border border-red-300 shadow-[0_0_10px_#EF4444] transition-all';
+                    el.hwBuzzerDot.className = 'w-3 h-3 rounded-full bg-amber-400 border border-amber-200 shadow-[0_0_10px_#F59E0B] transition-all';
+                    playBeep(1150, 0.14);
+                } else {
+                    el.hwLedDot.className = 'w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all';
+                    el.hwBuzzerDot.className = 'w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all';
+                }
+            } else {
+                state.blinkState = false;
+                el.hwLedDot.className = 'w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all';
+                el.hwBuzzerDot.className = 'w-3 h-3 rounded-full bg-slate-700 border border-slate-600 transition-all';
+            }
+        }
+
+        // ======================== TELEMETRY HISTORY & CSV EXPORT ========================
+        function recordHistoryPoint() {
+            const point = {
+                time: new Date().toISOString(),
+                originalLbs: Math.round(cmToLbs(state.originalLevel)),
+                currentLbs: Math.round(cmToLbs(state.currentLevel)),
+                changeLbs: Math.round(state.levelChange * LBS_PER_CM),
+                ambient: Number(state.ambientTemp.toFixed(2)),
+                object: Number(state.objectTemp.toFixed(2)),
+                alarm: state.alarmTriggered ? 'ACTIVE' : 'NORMAL'
+            };
+            state.history.push(point);
+            if (state.history.length > 300) {
+                state.history.shift();
+            }
+        }
+
+        function exportCSV() {
+            if (state.history.length === 0) {
+                showToast(t('toastNoCsv'), 'warning');
+                return;
+            }
+            const headers = ['Timestamp,Tank,Original_Fuel_lbs,Current_Fuel_lbs,Fuel_Change_lbs,Ambient_Temp_C,Object_Temp_C,Alarm_Status'];
+            const rows = state.history.map(p =>
+                `${p.time},"${state.activeTank}",${p.originalLbs},${p.currentLbs},${p.changeLbs},${p.ambient},${p.object},${p.alarm}`
+            );
+            const csvContent = headers.concat(rows).join('\n');
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+            link.href = url;
+            link.download = `smart_fuel_cap_telemetry_${stamp}.csv`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast(t('toastCsvOk'), 'success');
+        }
+
+        // ======================== UI & VISUALIZATION UPDATE ========================
+        function updateUI() {
+            const currentLbs = cmToLbs(state.currentLevel);
+            const originalLbs = cmToLbs(state.originalLevel);
+            const changeLbs = state.levelChange * LBS_PER_CM;
+
+            // 1. Numeric KPIs (in Pounds)
+            el.valCurrentLevel.textContent = formatLbs(currentLbs);
+            el.valOriginalLevel.textContent = isFinite(originalLbs) ? `${formatLbs(originalLbs)} lbs` : '---- lbs';
+            el.valLevelChange.textContent = `${changeLbs >= 0 ? '+' : ''}${Math.round(changeLbs).toLocaleString('en-US')}`;
+            el.valOverCount.textContent = `${t('lblConfirm')}: ${Math.min(state.overCount, CONFIRM_READS)}/${CONFIRM_READS}`;
+
+            // Temperatures & Speed of Sound Compensation (matches ESP32 formula)
+            el.valAmbientTemp.textContent = isFinite(state.ambientTemp) ? `${state.ambientTemp.toFixed(1)} °C` : '--.- °C';
+            el.valObjectTemp.textContent  = isFinite(state.objectTemp)  ? `${state.objectTemp.toFixed(1)}` : '--.-';
+            el.tankTempLabel.textContent  = isFinite(state.objectTemp)  ? `${state.objectTemp.toFixed(1)} °C` : '--.- °C';
+
+            let speedOfSound = 343.0;
+            if (isFinite(state.ambientTemp) && state.ambientTemp >= -40 && state.ambientTemp <= 85) {
+                speedOfSound = 331.3 + (0.606 * state.ambientTemp);
+            }
+            el.valSpeedOfSound.textContent = `${speedOfSound.toFixed(1)} m/s`;
+
+            if (state.mlxReady) {
+                el.badgeMlx.className = 'text-[10px] font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-400 border border-emerald-500/20';
+                el.badgeMlx.textContent = 'MLX90614 OK';
+            } else {
+                el.badgeMlx.className = 'text-[10px] font-mono px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/20';
+                el.badgeMlx.textContent = 'MLX FALLBACK';
+            }
+
+            // 2. Alarm & Level Change Styling
+            if (state.alarmTriggered) {
+                el.masterWarning.classList.remove('hidden');
+                el.valAlarmStatus.textContent = t('alarmActive');
+                el.valAlarmStatus.className = 'text-2xl sm:text-3xl font-mono font-extrabold text-red-500';
+                el.valLevelChange.className = 'text-2xl sm:text-3xl font-mono font-bold text-red-400';
+                el.valDropStatus.textContent = t('statusCritical');
+                el.valDropStatus.className = 'text-red-400 font-bold';
+                el.cardAlarmStatus.classList.add('alarm-active-panel');
+            } else {
+                el.masterWarning.classList.add('hidden');
+                el.valAlarmStatus.textContent = t('alarmNormal');
+                el.valAlarmStatus.className = 'text-2xl sm:text-3xl font-mono font-extrabold text-emerald-400';
+                el.cardAlarmStatus.classList.remove('alarm-active-panel');
+
+                if (state.levelChange <= -1.0) {
+                    el.valLevelChange.className = 'text-2xl sm:text-3xl font-mono font-bold text-amber-400';
+                    el.valDropStatus.textContent = t('statusCaution');
+                    el.valDropStatus.className = 'text-amber-400 font-semibold';
+                } else {
+                    el.valLevelChange.className = 'text-2xl sm:text-3xl font-mono font-bold text-emerald-400';
+                    el.valDropStatus.textContent = t('statusStable');
+                    el.valDropStatus.className = 'text-emerald-400 font-medium';
+                }
+            }
+
+            // 3. Tank Cross-Section Visuals (0 - 7,000 lbs mapped to 12% - 88% height)
+            const lbsToTopPct = (lbs) => {
+                const clamped = Math.max(0, Math.min(7000, lbs));
+                return 88 - (clamped / 7000) * 76; // 7000 lbs -> 12% top, 0 lbs -> 88% top
+            };
+
+            const currTopPct  = lbsToTopPct(currentLbs);
+            const baseTopPct  = lbsToTopPct(originalLbs);
+            const alertTopPct = lbsToTopPct(Math.max(0, originalLbs - (DROP_ALERT_CM * LBS_PER_CM)));
+
+            el.fuelLiquid.style.height = `${Math.max(8, 100 - currTopPct)}%`;
+            el.lineBaseline.style.top = `${baseTopPct}%`;
+            el.labelBaseline.textContent = `${formatLbs(originalLbs)} lbs`;
+            el.lineAlert.style.top = `${Math.min(92, alertTopPct)}%`;
+            el.distanceBracket.style.height = `${currTopPct}%`;
+            el.bracketText.textContent = `${formatLbs(currentLbs)} lbs`;
+
+            // 4. Redraw Real-Time Telemetry Chart
+            drawChart();
+        }
+
+        // ======================== RESPONSIVE TELEMETRY CHART ========================
+        function resizeCanvas() {
+            const parent = el.canvas.parentElement;
+            const dpr = window.devicePixelRatio || 1;
+            el.canvas.width = parent.clientWidth * dpr;
+            el.canvas.height = parent.clientHeight * dpr;
+            drawChart();
+        }
+
+        function drawChart() {
+            const ctx = el.canvas.getContext('2d');
+            const dpr = window.devicePixelRatio || 1;
+            const w = el.canvas.width / dpr;
+            const h = el.canvas.height / dpr;
+
+            ctx.save();
+            ctx.scale(dpr, dpr);
+            ctx.clearRect(0, 0, w, h);
+
+            const padL = 48, padR = 14, padT = 16, padB = 22;
+            const plotW = Math.max(10, w - padL - padR);
+            const plotH = Math.max(10, h - padT - padB);
+
+            // Y-axis range in lbs: +400 lbs (top) down to -1000 lbs (bottom)
+            const yMax = 400;
+            const yMin = -1000;
+            const mapY = (val) => {
+                const clamped = Math.max(yMin, Math.min(yMax, val));
+                return padT + ((yMax - clamped) / (yMax - yMin)) * plotH;
+            };
+
+            // Horizontal grid lines
+            const ticks = [400, 0, -400, -800];
+            ctx.font = '10px "JetBrains Mono", monospace';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+
+            ticks.forEach(val => {
+                const y = mapY(val);
+                ctx.beginPath();
+                ctx.moveTo(padL, y);
+                ctx.lineTo(w - padR, y);
+
+                if (val === -400) {
+                    ctx.strokeStyle = 'rgba(239, 68, 68, 0.75)';
+                    ctx.setLineDash([5, 4]);
+                    ctx.lineWidth = 1.3;
+                } else if (val === 0) {
+                    ctx.strokeStyle = 'rgba(16, 185, 129, 0.45)';
+                    ctx.setLineDash([]);
+                    ctx.lineWidth = 1;
+                } else {
+                    ctx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+                    ctx.setLineDash([]);
+                    ctx.lineWidth = 1;
+                }
+                ctx.stroke();
+                ctx.setLineDash([]);
+
+                ctx.fillStyle = val === -400 ? '#F87171' : '#94A3B8';
+                ctx.fillText(`${val > 0 ? '+' : ''}${val}`, padL - 6, y);
+            });
+
+            // Plot fuel change history
+            const points = state.history.slice(-state.maxChartPoints);
+            if (points.length > 1) {
+                const stepX = plotW / (state.maxChartPoints - 1);
+                const startX = w - padR - (points.length - 1) * stepX;
+
+                // Area fill under curve
+                ctx.beginPath();
+                points.forEach((pt, idx) => {
+                    const x = startX + idx * stepX;
+                    const y = mapY(pt.changeLbs);
+                    if (idx === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.lineTo(startX + (points.length - 1) * stepX, mapY(0));
+                ctx.lineTo(startX, mapY(0));
+                ctx.closePath();
+
+                const grad = ctx.createLinearGradient(0, padT, 0, h - padB);
+                grad.addColorStop(0, 'rgba(6, 182, 212, 0.25)');
+                grad.addColorStop(1, 'rgba(239, 68, 68, 0.12)');
+                ctx.fillStyle = grad;
+                ctx.fill();
+
+                // Main telemetry line
+                ctx.beginPath();
+                points.forEach((pt, idx) => {
+                    const x = startX + idx * stepX;
+                    const y = mapY(pt.changeLbs);
+                    if (idx === 0) ctx.moveTo(x, y);
+                    else ctx.lineTo(x, y);
+                });
+                ctx.strokeStyle = state.alarmTriggered ? '#F87171' : '#22D3EE';
+                ctx.lineWidth = 2.2;
+                ctx.stroke();
+
+                // Highlight latest data point
+                const last = points[points.length - 1];
+                const lastX = startX + (points.length - 1) * stepX;
+                const lastY = mapY(last.changeLbs);
+                ctx.beginPath();
+                ctx.arc(lastX, lastY, 4, 0, Math.PI * 2);
+                ctx.fillStyle = state.alarmTriggered ? '#EF4444' : '#06B6D4';
+                ctx.fill();
+                ctx.strokeStyle = '#0F172A';
+                ctx.lineWidth = 1.5;
+                ctx.stroke();
+            }
+
+            ctx.restore();
+        }
+
+        // ======================== INITIALIZATION ========================
+        window.addEventListener('resize', resizeCanvas);
+        window.onload = function () {
+            resizeCanvas();
+            recordHistoryPoint();
+            updateUI();
+
+            // 500ms sample loop for Simulator (matches ESP32 SAMPLE_TIME)
+            setInterval(runSimulatorTick, SAMPLE_TIME);
+            // 250ms blink loop for LED & Buzzer (matches ESP32 BLINK_TIME)
+            setInterval(updateHardwareBlink, BLINK_TIME);
+        };
+    </script>
+</body>
+</html>
