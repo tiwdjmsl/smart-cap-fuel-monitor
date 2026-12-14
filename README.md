@@ -34,5 +34,5 @@ Working prototype. Early bench test: about 99% accurate at one water level again
 Bluetooth, LoRa and Wi-Fi links are planned next steps.
 
 ## Credits
-Dashboard provided by [name of your doctor]. ESP32 firmware and sensor system by
-NurSyazwani binti Abu Bakar and Muhammad Arif bin Abu Razim.
+Dr Ilias. ESP32 firmware and sensor system by
+tiwdjmsl and Muhammad Arif bin Abu Razim.
